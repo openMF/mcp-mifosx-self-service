@@ -8,7 +8,7 @@ import pytest
 
 from utils import stepup
 from utils.errors import MAX_MESSAGE_LENGTH, api_error
-from utils.http import make_request
+from utils.http import make_request, make_upload_request
 
 VALIDATION = {
     "developerMessage": (
@@ -141,9 +141,13 @@ def test_step_up_details_are_kept_and_still_understood():
 
 
 def _client_answering(status, text, content_type="application/json"):
-    transport = httpx.MockTransport(
+    return _client_with_handler(
         lambda request: httpx.Response(status, text=text, headers={"content-type": content_type})
     )
+
+
+def _client_with_handler(handler):
+    transport = httpx.MockTransport(handler)
     real_client = httpx.AsyncClient
 
     def factory(*args, **kwargs):
@@ -159,6 +163,8 @@ async def test_make_request_returns_the_readable_error():
 
     assert result["status_code"] == 400
     assert result["errors"][0]["parameter"] == "principal"
+    assert result["code"] == "validation.msg.validation.errors.exist"
+    assert result["method"] == "POST" and result["endpoint"] == "/self/loans"
     assert "developerMessage" not in json.dumps(result)
 
 
@@ -167,10 +173,145 @@ async def test_make_request_hides_an_html_error_page():
     with _client_answering(502, HTML, "text/html"):
         result = await make_request("GET", "/self/clients", auth="Basic x")
 
-    assert result == {"error": True, "status_code": 502, "message": "The bank had an internal error. Try again later."}
+    assert result == {
+        "error": True,
+        "status_code": 502,
+        "message": "The bank had an internal error. Try again later.",
+        "method": "GET",
+        "endpoint": "/self/clients",
+    }
+
+
+@pytest.mark.asyncio
+async def test_oauth_error_keeps_its_description_and_code_without_exposing_the_query():
+    body = {"error": "invalid_grant", "error_description": "The login has expired."}
+    with _client_answering(401, json.dumps(body)):
+        result = await make_request("post", "/self/authentication?token=secret#fragment")
+
+    assert result == {
+        "error": True,
+        "status_code": 401,
+        "message": "The login has expired.",
+        "code": "invalid_grant",
+        "method": "POST",
+        "endpoint": "/self/authentication",
+    }
+    assert "secret" not in json.dumps(result)
+
+
+@pytest.mark.asyncio
+async def test_oauth_description_is_used_when_the_fineract_message_is_empty():
+    body = {
+        "error": "invalid_grant",
+        "error_description": "The login has expired.",
+        "defaultUserMessage": None,
+        "userMessageGlobalisationCode": "",
+    }
+    with _client_answering(401, json.dumps(body)):
+        result = await make_request("POST", "/self/authentication")
+
+    assert result["message"] == "The login has expired."
+    assert result["code"] == "invalid_grant"
+
+
+@pytest.mark.asyncio
+async def test_fineract_error_details_take_precedence_over_oauth_fields():
+    body = {
+        "error": "invalid_grant",
+        "error_description": "OAuth description",
+        "defaultUserMessage": "Bank message",
+        "userMessageGlobalisationCode": "bank.code",
+    }
+    with _client_answering(401, json.dumps(body)):
+        result = await make_request("POST", "/self/authentication")
+
+    assert result["message"] == "Bank message"
+    assert result["code"] == "bank.code"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_errors", [7, True, {"message": "not a list"}])
+async def test_malformed_validation_errors_do_not_hide_the_http_status_or_user_message(bad_errors):
+    body = {"defaultUserMessage": "The request was rejected.", "errors": bad_errors}
+    with _client_answering(400, json.dumps(body)):
+        result = await make_request("POST", "/self/loans")
+
+    assert result == {
+        "error": True,
+        "status_code": 400,
+        "message": "The request was rejected.",
+        "method": "POST",
+        "endpoint": "/self/loans",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body", ["{bad json", "[]", "", HTML])
+async def test_unrecognized_http_error_bodies_keep_status_and_context(body):
+    with _client_answering(502, body):
+        result = await make_request("GET", "/self/clients?fields=secret")
+
+    assert result == {
+        "error": True,
+        "status_code": 502,
+        "message": "The bank had an internal error. Try again later.",
+        "method": "GET",
+        "endpoint": "/self/clients",
+    }
+
+
+@pytest.mark.asyncio
+async def test_upload_normalizes_bank_errors_with_request_context(tmp_path):
+    image = tmp_path / "document.png"
+    image.write_bytes(b"image contents")
+    with _client_answering(400, json.dumps(VALIDATION)):
+        result = await make_upload_request("POST", "/self/clients/7/documents?token=secret", file_path=str(image))
+
+    assert result["error"] is True and result["status_code"] == 400
+    assert result["message"].startswith("The parameter `principal`")
+    assert result["errors"][0]["parameter"] == "principal"
+    assert result["method"] == "POST" and result["endpoint"] == "/self/clients/7/documents"
+    assert "secret" not in json.dumps(result)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("upload", [False, True])
+@pytest.mark.parametrize("exception, status", [(httpx.ReadTimeout, 408), (httpx.ConnectError, 503)])
+async def test_transport_errors_also_include_request_context(tmp_path, upload, exception, status):
+    def fail(request):
+        raise exception("network failure", request=request)
+
+    image = tmp_path / "document.png"
+    image.write_bytes(b"image contents")
+    with _client_with_handler(fail):
+        if upload:
+            result = await make_upload_request("POST", "/self/clients/7/documents?token=secret", file_path=str(image))
+        else:
+            result = await make_request("POST", "/self/clients/7/documents?token=secret")
+
+    assert result["error"] is True and result["status_code"] == status
+    assert isinstance(result["message"], str)
+    assert result["method"] == "POST" and result["endpoint"] == "/self/clients/7/documents"
+    assert "secret" not in json.dumps(result)
+
+
+@pytest.mark.asyncio
+async def test_upload_input_error_includes_request_context():
+    result = await make_upload_request("POST", "/self/clients/7/documents")
+
+    assert result["error"] is True and result["status_code"] == 400
+    assert result["method"] == "POST" and result["endpoint"] == "/self/clients/7/documents"
 
 
 @pytest.mark.asyncio
 async def test_make_request_still_returns_successful_answers_unchanged():
     with _client_answering(200, json.dumps({"resourceId": 5})):
         assert await make_request("GET", "/self/clients/5", auth="Basic x") == {"resourceId": 5}
+
+
+@pytest.mark.asyncio
+async def test_upload_still_returns_successful_answers_unchanged(tmp_path):
+    image = tmp_path / "document.png"
+    image.write_bytes(b"image contents")
+    with _client_answering(200, json.dumps({"resourceId": 5})):
+        assert await make_upload_request("POST", "/self/clients/7/documents", file_path=str(image)) == {"resourceId": 5}
