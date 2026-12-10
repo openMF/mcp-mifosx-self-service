@@ -65,7 +65,14 @@ async def get_transfer_quote(
     Call it before a transfer and show the fee and total to the user. from_account is the
     user's source account id (from_account_type 2 = savings). transfer_type is one of SAME_BANK,
     PIN, SINPE_MOVIL, LINK_PAGO; transfer_mode is INSTANT or T_PLUS_1; currency_code CRC or USD.
+    The amount must be a number greater than zero.
     """
+    try:
+        value = Decimal(str(transfer_amount))
+    except InvalidOperation:
+        return transfers.failure(400, "The amount must be a number.")
+    if not value.is_finite() or value <= 0:
+        return transfers.failure(400, "The amount must be greater than zero.")
     auth = get_auth_header()
     data = {
         "fromAccount": from_account,

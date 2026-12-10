@@ -114,3 +114,19 @@ async def test_get_transfer_quote(mock_get_auth_header, mock_make_request):
             "transferMode": "T_PLUS_1",
         },
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("amount", [0, -1, -0.01, float("nan"), float("inf"), float("-inf"), True, False])
+@patch("routers.transfer_tools.make_request", new_callable=AsyncMock)
+@patch("routers.transfer_tools.get_auth_header")
+async def test_get_transfer_quote_rejects_invalid_amount_without_calling_the_bank(
+    mock_get_auth_header, mock_make_request, amount
+):
+    from routers.transfer_tools import get_transfer_quote
+
+    mock_get_auth_header.return_value = "Basic abc"
+    result = await get_transfer_quote("26", amount, "PIN")
+    assert result["error"] is True
+    assert result["status_code"] == 400
+    mock_make_request.assert_not_called()
