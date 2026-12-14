@@ -185,6 +185,12 @@ async def test_the_product_number_of_repayments_is_the_default():
         ({"principal": 500.0}, "The amount must be at least 1000 for Group Credit."),
         ({"principal": 60000.0}, "The amount must be at most 50000 for Group Credit."),
         ({"principal": 0.0}, "The amount must be greater than zero."),
+        ({"principal": -5000.0}, "The amount must be greater than zero."),
+        ({"principal": float("nan")}, "The amount must be greater than zero."),
+        ({"principal": float("inf")}, "The amount must be greater than zero."),
+        ({"principal": float("-inf")}, "The amount must be greater than zero."),
+        ({"principal": True}, "The amount must be greater than zero."),
+        ({"principal": False}, "The amount must be greater than zero."),
         ({"number_of_repayments": 3}, "The number of repayments must be at least 6 for Group Credit."),
         ({"number_of_repayments": 36}, "The number of repayments must be at most 24 for Group Credit."),
         (
@@ -203,6 +209,26 @@ async def test_values_outside_the_product_are_refused_before_the_bank_is_asked(k
     assert result["error"] is True and result["status_code"] == 400
     assert result["message"] == message
     assert result["executed"] is False
+    assert [c["method"] for c in api.calls] == ["GET"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("principal", [float("nan"), float("inf"), True])
+async def test_the_calendar_refuses_an_amount_that_is_not_a_number_of_money(principal):
+    api = bank()
+    result = await run(api, lambda: calculate_loan_repayment_calendar(client_id=5, product_id=2, principal=principal))
+    assert result["error"] is True and result["status_code"] == 400
+    assert result["message"] == "The amount must be greater than zero."
+    assert [c["method"] for c in api.calls] == ["GET"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("principal", [float("nan"), float("inf"), True])
+async def test_an_amount_that_is_not_a_number_of_money_is_refused_when_the_product_has_no_limits(principal):
+    api = bank(**{f"GET {TEMPLATE_PATH}": {**TEMPLATE, "product": {"id": 2}}})
+    result = await prepare(api, principal=principal)
+    assert result["error"] is True and result["status_code"] == 400
+    assert result["message"] == "The amount must be greater than zero."
     assert [c["method"] for c in api.calls] == ["GET"]
 
 

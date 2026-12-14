@@ -1,3 +1,4 @@
+import math
 from datetime import date
 from typing import Any, Dict, List, Optional, Union
 
@@ -131,7 +132,7 @@ def _application(
     repayments = number_of_repayments if number_of_repayments is not None else template.get("numberOfRepayments")
     if not isinstance(repayments, int) or repayments < 1:
         return "The number of repayments must be at least 1."
-    if principal <= 0:
+    if isinstance(principal, bool) or not math.isfinite(principal) or principal <= 0:
         return "The amount must be greater than zero."
     problem = _outside_limits("amount", principal, product.get("minPrincipal"), product.get("maxPrincipal"))
     problem = problem or _outside_limits(
