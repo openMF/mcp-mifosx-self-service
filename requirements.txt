@@ -11,6 +11,10 @@ fastapi-mcp
 # no CV/ML library.
 numpy>=1.24.0
 pillow>=13.0.0
+
+# zoneinfo has no time-zone database on Windows without this package, so
+# MIFOS_TIMEZONE would silently fall back to the local date (utils/transfers.py).
+tzdata
 black
 flake8
 pytest
