@@ -1,3 +1,4 @@
+import math
 from datetime import date
 from typing import Any, Dict, List, Optional, Union
 
@@ -82,8 +83,24 @@ async def simulate_loan(
         }
 
     repayments = number_of_repayments if number_of_repayments is not None else product.get("numberOfRepayments")
-    if not repayments or repayments < 1:
+    if isinstance(repayments, bool) or not isinstance(repayments, int) or repayments < 1:
         return {"error": True, "status_code": 400, "message": "The number of repayments must be at least 1."}
+    if isinstance(principal, bool) or not math.isfinite(principal) or principal <= 0:
+        return {
+            "error": True,
+            "status_code": 400,
+            "message": "The principal must be a finite number greater than zero.",
+        }
+    if interest_rate_per_period is not None and (
+        isinstance(interest_rate_per_period, bool)
+        or not math.isfinite(interest_rate_per_period)
+        or interest_rate_per_period < 0
+    ):
+        return {
+            "error": True,
+            "status_code": 400,
+            "message": "The interest rate per period must be a finite non-negative number.",
+        }
     problem = _outside_limits("principal", principal, product.get("minPrincipal"), product.get("maxPrincipal"))
     problem = problem or _outside_limits(
         "number of repayments", repayments, product.get("minNumberOfRepayments"), product.get("maxNumberOfRepayments")
