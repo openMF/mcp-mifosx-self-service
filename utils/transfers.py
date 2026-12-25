@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 MAX_AMOUNT_ENV = "MIFOS_TRANSFER_MAX_AMOUNT"
 TTL_ENV = "MIFOS_TRANSFER_CONFIRM_TTL_SECONDS"
 TIMEZONE_ENV = "MIFOS_TIMEZONE"
+ALLOW_CHAT_CONFIRMATION_ENV = "MIFOS_TRANSFER_ALLOW_CHAT_CONFIRMATION"
 
 DEFAULT_TTL_SECONDS = 300
 MAX_PREPARED = 5
@@ -129,6 +130,24 @@ def remember(
     _prepared[prepared.confirmation_id] = prepared
     while len(_prepared) > MAX_PREPARED:
         _prepared.popitem(last=False)
+    return prepared
+
+
+def allow_chat_confirmation() -> bool:
+    """Whether a confirmation given in the chat may stand in for the client's form.
+
+    Off by default: a client that cannot show the form leaves the decision to the AI, and text the AI
+    reads (a document, a web page) can tell it to confirm. An operator who accepts that can turn it on.
+    """
+    return os.getenv(ALLOW_CHAT_CONFIRMATION_ENV, "false").strip().lower() in ("1", "true", "yes", "on")
+
+
+def peek(confirmation_id: str, kind: str = "transfer") -> Optional[PreparedTransfer]:
+    """Return a prepared operation of this kind without using it up."""
+    _purge()
+    prepared = _prepared.get(confirmation_id)
+    if prepared is None or prepared.kind != kind:
+        return None
     return prepared
 
 
