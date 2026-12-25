@@ -53,7 +53,10 @@ jobs:
           pip install -r requirements.txt
 
       - name: Audit dependencies for known vulnerabilities (pip-audit)
-        run: pip-audit -r requirements.txt
+        # CVE-2026-137940 has no fixed Pillow release yet: 13.0.0 is the newest
+        # on PyPI and the advisory lists every release as affected. Drop this
+        # ignore when Pillow ships a fix (13.1.0 is due 2027-01-02).
+        run: pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
       - name: Check Formatting (Black)
         run: black --check .
