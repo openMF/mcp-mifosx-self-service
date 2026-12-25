@@ -256,22 +256,43 @@ async def _person_confirms(prepared: transfers.PreparedTransfer) -> Optional[boo
     return getattr(answer, "action", None) == "accept" and bool(getattr(answer.data, "confirm", False))
 
 
+def _no_such_transfer() -> Dict[str, Any]:
+    return transfers.failure(
+        404,
+        "There is no prepared transfer with this confirmation_id (it expired, was already used or was "
+        "cancelled). Call prepare_transfer again.",
+    )
+
+
 @mcp.tool(name="confirm_transfer", annotations=CONFIRM)
 async def confirm_transfer(confirmation_id: str) -> Dict[str, Any]:
     """Confirm Transfer - Step 2 of 2. Sends a transfer prepared with prepare_transfer.
 
     Call it only after the user has seen the summary and said yes. The id works once. The client may show
     the user a confirmation form, and the bank may ask for a one-time code: the user types it, never you.
+    If the client cannot show a form, nothing is sent: do not retry, and tell the user to confirm in the
+    bank's own app or website.
     """
-    prepared = transfers.take(confirmation_id)
+    prepared = transfers.peek(confirmation_id)
     if prepared is None:
+        return _no_such_transfer()
+    allowed_in_chat = transfers.allow_chat_confirmation()
+    if stepup._elicitation_context() is None and not allowed_in_chat:
         return transfers.failure(
-            404,
-            "There is no prepared transfer with this confirmation_id (it expired, was already used or was "
-            "cancelled). Call prepare_transfer again.",
+            403,
+            "This client cannot show the confirmation form, so the server cannot check that the person "
+            "agreed. Nothing was sent, and this confirmation_id still works in a client that can show the "
+            "form. Do not retry here: tell the user to confirm the transfer in the bank's own app or "
+            f"website, or ask the operator to set {transfers.ALLOW_CHAT_CONFIRMATION_ENV}=true to accept a "
+            "confirmation given in the chat.",
         )
-    if await _person_confirms(prepared) is False:
-        return transfers.failure(400, "The user did not confirm the transfer. Nothing was sent.", cancelled=True)
+    prepared = transfers.take(confirmation_id)
+    if prepared is None:  # a second call took it between the check and now
+        return _no_such_transfer()
+    if await _person_confirms(prepared) is not True:
+        # no form after all: only the operator's setting can stand in for the person's answer
+        if not allowed_in_chat:
+            return transfers.failure(400, "The user did not confirm the transfer. Nothing was sent.", cancelled=True)
     result = await _post_transfer(prepared.endpoint, prepared.data)
     if isinstance(result, dict) and not result.get("error") and not result.get("step_up_required"):
         return {"executed": True, "transfer": prepared.summary, **result}
