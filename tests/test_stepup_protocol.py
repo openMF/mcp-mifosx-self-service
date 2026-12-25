@@ -130,7 +130,21 @@ async def test_declining_the_form_leaves_the_money_where_it_is(declined_form):
 
 
 @pytest.mark.asyncio
-async def test_a_client_without_elicitation_gets_the_chat_fallback():
+async def test_a_client_without_elicitation_cannot_confirm_a_transfer():
+    api = fake_bank()
+    first, second = patched(api)
+    with first, second:
+        async with create_connected_server_and_client_session(mcp) as client:
+            body = payload(await transfer(client))
+
+    assert body["error"] is True and body["status_code"] == 403 and body["executed"] is False
+    assert api.calls_to("POST", "/self/accounttransfers?type=tpt") == []
+    assert api.calls_to("POST", "/self/stepup/challenges") == []  # no code was sent either
+
+
+@pytest.mark.asyncio
+async def test_a_client_without_elicitation_gets_the_chat_fallback_when_the_operator_allows_it(monkeypatch):
+    monkeypatch.setenv(transfers.ALLOW_CHAT_CONFIRMATION_ENV, "true")
     api = fake_bank()
     first, second = patched(api)
     with first, second:
