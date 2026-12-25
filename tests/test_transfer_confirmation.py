@@ -16,7 +16,12 @@ from zoneinfo import ZoneInfo
 
 @pytest.fixture(autouse=True)
 def clean_state(monkeypatch):
-    for name in (transfers.MAX_AMOUNT_ENV, transfers.TTL_ENV, transfers.TIMEZONE_ENV):
+    for name in (
+        transfers.MAX_AMOUNT_ENV,
+        transfers.TTL_ENV,
+        transfers.TIMEZONE_ENV,
+        transfers.ALLOW_CHAT_CONFIRMATION_ENV,
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("MIFOS_STEP_UP_ALLOW_CHAT_OTP", raising=False)
     transfers.clear_prepared()
@@ -158,7 +163,7 @@ async def test_a_limit_that_is_not_a_number_refuses_every_transfer(monkeypatch, 
 async def test_a_loan_repayment_from_savings_is_an_own_account_transfer():
     api = bank()
     prepared = await prepare_tpt(api, to_account_id=33, to_account_type=1, third_party=False)
-    done = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]))
+    done = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]), form(answer()))
 
     assert done["executed"] is True and done["resourceId"] == 77
     (sent,) = api.calls_to("POST", "/self/accounttransfers")
@@ -179,8 +184,8 @@ async def test_the_transfer_date_uses_the_bank_time_zone(monkeypatch):
 async def test_confirm_sends_exactly_the_prepared_request_once():
     api = bank()
     prepared = await prepare_tpt(api)
-    done = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]))
-    again = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]))
+    done = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]), form(answer()))
+    again = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]), form(answer()))
 
     assert done["executed"] is True and done["resourceId"] == 99
     assert done["transfer"] == prepared["transfer"]
@@ -213,8 +218,8 @@ async def test_an_expired_id_sends_nothing(monkeypatch):
 async def test_only_the_last_few_prepared_transfers_are_kept():
     api = bank()
     ids = [(await prepare_tpt(api))["confirmation_id"] for _ in range(transfers.MAX_PREPARED + 1)]
-    oldest = await run(api, lambda: confirm_transfer(ids[0]))
-    newest = await run(api, lambda: confirm_transfer(ids[-1]))
+    oldest = await run(api, lambda: confirm_transfer(ids[0]), form(answer()))
+    newest = await run(api, lambda: confirm_transfer(ids[-1]), form(answer()))
     assert oldest["status_code"] == 404
     assert newest["executed"] is True
 
@@ -269,6 +274,46 @@ async def test_a_client_whose_form_fails_sends_nothing():
     assert api.calls_to("POST", "/self/accounttransfers?type=tpt") == []
 
 
+# --- the client cannot show a form at all --------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_client_without_a_form_sends_nothing_and_is_told_not_to_retry():
+    api = bank()
+    prepared = await prepare_tpt(api)
+    result = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]))
+
+    assert result["error"] is True and result["status_code"] == 403 and result["executed"] is False
+    assert "Nothing was sent" in result["message"] and "Do not retry" in result["message"]
+    assert transfers.ALLOW_CHAT_CONFIRMATION_ENV in result["message"]
+    assert api.calls_to("POST", "/self/accounttransfers?type=tpt") == []
+    # the id is kept: the same transfer can still be confirmed where a person can agree to it
+    kept = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]), form(answer()))
+    assert kept["executed"] is True
+
+
+@pytest.mark.asyncio
+async def test_an_operator_can_accept_a_confirmation_given_in_the_chat(monkeypatch):
+    monkeypatch.setenv(transfers.ALLOW_CHAT_CONFIRMATION_ENV, "true")
+    api = bank()
+    prepared = await prepare_tpt(api)
+    done = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]))
+
+    assert done["executed"] is True and done["resourceId"] == 99
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", ["0", "false", "no", "off", ""])
+async def test_only_a_truthy_setting_accepts_the_chat_confirmation(monkeypatch, value):
+    monkeypatch.setenv(transfers.ALLOW_CHAT_CONFIRMATION_ENV, value)
+    api = bank()
+    prepared = await prepare_tpt(api)
+    result = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]))
+
+    assert result["status_code"] == 403
+    assert api.calls_to("POST", "/self/accounttransfers?type=tpt") == []
+
+
 # --- with the bank's one-time code (step-up) -----------------------------------------------------
 
 
@@ -276,7 +321,7 @@ async def test_a_client_whose_form_fails_sends_nothing():
 async def test_when_the_bank_asks_for_a_code_confirm_waits_for_it():
     api = bank(**{"POST /self/accounttransfers?type=tpt": [required(), {"resourceId": 99}]})
     prepared = await prepare_tpt(api)
-    waiting = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]))
+    waiting = await run(api, lambda: confirm_transfer(prepared["confirmation_id"]), form(answer()))
 
     assert waiting["step_up_required"] is True and waiting["executed"] is False
     assert "third-party transfer of 100.5 from account 11 to account 22" in waiting["summary"]
