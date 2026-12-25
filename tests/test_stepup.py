@@ -504,7 +504,10 @@ async def test_the_transfer_tool_runs_the_whole_flow_with_a_form():
 
 
 @pytest.mark.asyncio
-async def test_the_transfer_tool_and_verify_tool_work_together_without_a_form():
+async def test_the_transfer_tool_and_verify_tool_work_together_without_a_form(monkeypatch):
+    # a client without elicitation may only confirm a transfer when the operator accepts a chat
+    # confirmation; the bank's code is still typed by the person
+    monkeypatch.setenv(transfers.ALLOW_CHAT_CONFIRMATION_ENV, "true")
     auth.save_login({"base64EncodedAuthenticationKey": "c2Vzc2lvbg==", "username": "ana"})
     api = bank_routes(**{"POST /self/accounttransfers?type=tpt": [required(), {"resourceId": 99}]})
     with (
