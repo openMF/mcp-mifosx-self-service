@@ -115,6 +115,7 @@ The application connects to a Fineract API. Use environment variables (or a `.en
 | `MIFOS_STEP_UP_ALLOW_CHAT_OTP` | `false` to forbid typing the code in the chat (see below) | `true` |
 | `MIFOS_TRANSFER_MAX_AMOUNT` | Largest transfer the assistant may prepare; larger ones must be made in the bank's app | no limit |
 | `MIFOS_TRANSFER_CONFIRM_TTL_SECONDS` | How long a prepared transfer can be confirmed | `300` |
+| `MIFOS_TRANSFER_ALLOW_CHAT_CONFIRMATION` | `true` to accept a transfer confirmed only in the chat, when the client cannot show the confirmation form (see below) | `false` |
 | `MIFOS_TIMEZONE` | The bank's time zone (e.g. `America/Mexico_City`), used for the transfer date | server's time zone |
 
 ### Authentication
@@ -143,7 +144,10 @@ The assistant cannot move money in one call. Every transfer takes two tools:
    cannot change the accounts or the amount in between. The id works **once** and expires after
    `MIFOS_TRANSFER_CONFIRM_TTL_SECONDS` (5 minutes by default; at most 5 prepared transfers are kept). If your client
    supports MCP elicitation, it also shows you a form ("Send this ... ?") and nothing is sent unless you confirm
-   there (if the form cannot be shown, nothing is sent either). If the bank asks for a one-time code, the confirmation continues as described below.
+   there. If the form cannot be shown at all (a client without elicitation support), nothing is sent either: the
+   server cannot check that a person agreed, so the assistant is told not to retry and to have you confirm the
+   transfer in the bank's own app or website. An operator who accepts a confirmation given only in the chat can set
+   `MIFOS_TRANSFER_ALLOW_CHAT_CONFIRMATION=true`. If the bank asks for a one-time code, the confirmation continues as described below.
 
 `cancel_transfer(confirmation_id)` drops a prepared transfer.
 
