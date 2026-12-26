@@ -254,27 +254,51 @@ async def update_savings_application(
     Only applications that are still waiting for approval can be changed. The account always stays with its own
     client: the client id is taken from the account, never from the request.
     """
+    external_id = (external_id or "").strip() or None
+
     if product_id is None and field_officer_id is None and external_id is None:
         return _failure(400, "Give at least one of product_id, field_officer_id or external_id.")
+
+    if external_id and len(external_id) > 100:
+        return _failure(400, "The external id can have at most 100 characters.")
+
     auth = get_auth_header()
     account = await make_request("GET", f"{SAVINGS_PATH}/{savings_id}", auth=auth)
+
     if not isinstance(account, dict) or account.get("error"):
         return account if isinstance(account, dict) else _failure(502, "Could not read the savings account.")
+
     status = account.get("status") if isinstance(account.get("status"), dict) else {}
     if not status.get("submittedAndPendingApproval"):
         return _failure(400, "Only an application that is waiting for approval can be changed.")
+
     client_id = account.get("clientId")
-    if product_id is not None:
-        detail = await _product_template(client_id, product_id, auth)
+
+    if product_id is not None or field_officer_id is not None:
+        effective_product_id = product_id if product_id is not None else account.get("savingsProductId")
+
+        if effective_product_id is None:
+            return _failure(502, "Could not determine the savings product.")
+
+        detail = await _product_template(client_id, effective_product_id, auth)
+
         if isinstance(detail, str):
             return _failure(400, detail)
         if detail.get("error"):
             return detail
+
+        if field_officer_id is not None and _option(detail.get("fieldOfficerOptions"), field_officer_id) is None:
+            return _failure(
+                400, f"Field officer {field_officer_id} is not one of the bank's officers for this product."
+            )
+
     data: Dict[str, Any] = {"clientId": client_id, "dateFormat": "dd MMMM yyyy", "locale": "en"}
+
     if product_id is not None:
         data["productId"] = product_id
     if field_officer_id is not None:
         data["fieldOfficerId"] = field_officer_id
     if external_id is not None:
-        data["externalId"] = external_id.strip()
+        data["externalId"] = external_id
+
     return await make_request("PUT", f"{SAVINGS_PATH}/{savings_id}", auth=auth, data=data)

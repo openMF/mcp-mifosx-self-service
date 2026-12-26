@@ -30,7 +30,12 @@ DETAIL = {
     "charges": [{"name": "Account fee"}],
     "fieldOfficerOptions": [{"id": 9, "displayName": "Officer"}],
 }
-PENDING = {"id": 40, "clientId": 5, "status": {"submittedAndPendingApproval": True}}
+PENDING = {
+    "id": 40,
+    "clientId": 5,
+    "savingsProductId": 1,
+    "status": {"submittedAndPendingApproval": True},
+}
 
 
 @pytest.fixture(autouse=True)
@@ -215,3 +220,114 @@ async def test_update_needs_something_to_change():
     api = bank()
     result = await run(api, lambda: update_savings_application(40))
     assert result["error"] is True and api.calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("product_id", [None, 3])
+async def test_update_refuses_an_unknown_field_officer(product_id):
+    api = bank()
+    result = await run(
+        api,
+        lambda: update_savings_application(40, product_id=product_id, field_officer_id=77),
+    )
+
+    assert result["error"] is True
+    assert result["status_code"] == 400
+    assert "Field officer 77" in result["message"]
+    assert api.calls_to("PUT", "/self/savingsaccounts/40") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("product_id", [None, 3])
+async def test_update_accepts_a_valid_field_officer(product_id):
+    api = bank()
+    result = await run(
+        api,
+        lambda: update_savings_application(40, product_id=product_id, field_officer_id=9),
+    )
+
+    assert result["resourceId"] == 40
+    (sent,) = api.calls_to("PUT", "/self/savingsaccounts/40")
+    assert sent["data"]["fieldOfficerId"] == 9
+
+    if product_id is None:
+        assert "productId" not in sent["data"]
+    else:
+        assert sent["data"]["productId"] == product_id
+
+
+@pytest.mark.asyncio
+async def test_update_refuses_an_external_id_longer_than_100_characters():
+    api = bank()
+    result = await run(
+        api,
+        lambda: update_savings_application(40, external_id="x" * 101),
+    )
+
+    assert result["error"] is True
+    assert result["status_code"] == 400
+    assert api.calls_to("PUT", "/self/savingsaccounts/40") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("external_id", ["", "   ", "\t\n"])
+async def test_update_refuses_a_blank_external_id_as_the_only_change(external_id):
+    api = bank()
+    result = await run(
+        api,
+        lambda: update_savings_application(40, external_id=external_id),
+    )
+
+    assert result["error"] is True
+    assert result["status_code"] == 400
+    assert api.calls == []
+
+
+@pytest.mark.asyncio
+async def test_update_accepts_and_trims_a_100_character_external_id():
+    api = bank()
+    external_id = "x" * 100
+    result = await run(
+        api,
+        lambda: update_savings_application(40, external_id=f" {external_id} "),
+    )
+
+    assert result["resourceId"] == 40
+    (sent,) = api.calls_to("PUT", "/self/savingsaccounts/40")
+    assert sent["data"]["externalId"] == external_id
+
+
+@pytest.mark.asyncio
+async def test_update_ignores_a_blank_external_id_when_other_fields_change():
+    api = bank()
+    result = await run(
+        api,
+        lambda: update_savings_application(40, product_id=3, external_id="   "),
+    )
+
+    assert result["resourceId"] == 40
+    (sent,) = api.calls_to("PUT", "/self/savingsaccounts/40")
+    assert sent["data"]["productId"] == 3
+    assert "externalId" not in sent["data"]
+
+
+@pytest.mark.asyncio
+async def test_update_refuses_field_officer_change_without_a_known_product():
+    api = bank(
+        **{
+            "GET /self/savingsaccounts/40": {
+                "id": 40,
+                "clientId": 5,
+                "status": {"submittedAndPendingApproval": True},
+            }
+        }
+    )
+
+    result = await run(
+        api,
+        lambda: update_savings_application(40, field_officer_id=9),
+    )
+
+    assert result["error"] is True
+    assert result["status_code"] == 502
+    assert api.calls_to("PUT", "/self/savingsaccounts/40") == []
