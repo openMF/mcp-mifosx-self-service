@@ -146,3 +146,51 @@ async def test_simulate_loan_rejects_zero_repayments():
         result = await simulate_loan(2, 50000, number_of_repayments=0)
     assert result == {"error": True, "status_code": 400, "message": "The number of repayments must be at least 1."}
     mock.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "principal",
+    [float("nan"), float("inf"), float("-inf"), 0.0, -500.0, True, False],
+)
+async def test_simulate_loan_rejects_invalid_principal(principal):
+    product = {**PRODUCT, "minPrincipal": None, "maxPrincipal": None}
+    with patch("routers.loan_simulation_tools.make_request", new=responses([product])) as mock:
+        result = await simulate_loan(2, principal)
+    assert result["error"] is True and result["status_code"] == 400
+    mock.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_simulate_loan_rejects_nan_principal_even_with_limits():
+    with patch("routers.loan_simulation_tools.make_request", new=responses([PRODUCT])) as mock:
+        result = await simulate_loan(2, float("nan"))
+    assert result["error"] is True and result["status_code"] == 400
+    mock.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repayments", [True, False])
+async def test_simulate_loan_rejects_bool_repayments(repayments):
+    product = {**PRODUCT, "minNumberOfRepayments": None, "maxNumberOfRepayments": None}
+    with patch("routers.loan_simulation_tools.make_request", new=responses([product])) as mock:
+        result = await simulate_loan(2, 50000, number_of_repayments=repayments)
+    assert result == {"error": True, "status_code": 400, "message": "The number of repayments must be at least 1."}
+    mock.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rate", [float("nan"), float("inf"), float("-inf"), -5.0, True, False])
+async def test_simulate_loan_rejects_invalid_interest_rate(rate):
+    with patch("routers.loan_simulation_tools.make_request", new=responses([PRODUCT])) as mock:
+        result = await simulate_loan(2, 20000.0, interest_rate_per_period=rate)
+    assert result["error"] is True and result["status_code"] == 400
+    mock.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_simulate_loan_allows_zero_interest_rate():
+    with patch("routers.loan_simulation_tools.make_request", new=responses([PRODUCT], SCHEDULE)) as mock:
+        result = await simulate_loan(2, 20000.0, interest_rate_per_period=0.0)
+    assert "error" not in result
+    assert mock.call_args_list[1].kwargs["data"]["interestRatePerPeriod"] == 0.0
