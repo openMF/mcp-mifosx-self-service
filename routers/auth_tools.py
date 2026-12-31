@@ -55,11 +55,13 @@ async def login_mifos(username: Optional[str] = None, password: Optional[str] = 
     password are left out, MIFOS_USERNAME and MIFOS_PASSWORD from the server environment are used.
     The access token is never returned.
     """
-    if not (username and password):
+    if not username and not password:
         credentials = env_credentials()
         if credentials is None:
             return {"error": True, "status_code": 400, "message": NOT_LOGGED_IN_MESSAGE}
         username, password = credentials
+    elif not username or not password:
+        return {"error": True, "status_code": 400, "message": "Both username and password are needed to log in."}
     data = {"username": username, "password": password}
     result = await make_request("POST", "/self/authentication", data=data)
     if isinstance(result, dict) and not result.get("error"):

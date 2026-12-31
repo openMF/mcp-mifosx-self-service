@@ -123,6 +123,17 @@ async def test_login_mifos_uses_env_credentials(mock_make_request, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("username, password", [("alice", None), (None, "alicepw")])
+@patch("routers.auth_tools.make_request", new_callable=AsyncMock)
+async def test_login_mifos_needs_both_username_and_password(mock_make_request, monkeypatch, username, password):
+    monkeypatch.setenv("MIFOS_USERNAME", "envuser")
+    monkeypatch.setenv("MIFOS_PASSWORD", "envpwd")
+    result = await login_mifos(username, password)
+    assert result["status_code"] == 400
+    mock_make_request.assert_not_called()
+
+
+@pytest.mark.asyncio
 @patch("routers.auth_tools.make_request", new_callable=AsyncMock)
 async def test_login_mifos_without_credentials(mock_make_request):
     result = await login_mifos()
