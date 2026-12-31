@@ -34,6 +34,8 @@ _NAME_REVIEW_RATIO = 0.85  # names at/above this similarity are the same person 
 
 def _fold(text: Any) -> str:
     """Case/punctuation folded text: '  Rt. Jean-Luc P.  ' -> 'rt jean luc p'."""
+    if isinstance(text, int) and not isinstance(text, bool):
+        text = str(text)  # AI clients may send IDs and phone numbers as JSON numbers
     if not isinstance(text, str):
         return ""
     norm = unicodedata.normalize("NFKD", text)

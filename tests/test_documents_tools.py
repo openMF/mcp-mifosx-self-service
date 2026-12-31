@@ -323,3 +323,13 @@ def test_overall_aggregation_rules():
         {"displayName": "X", "documentKey": "Y", "mobileNo": "9"},
     )
     assert r["overall"] == "VERIFIED" and r["verified"] is True
+
+
+def test_numbers_are_compared_like_text():
+    # AI clients may send an ID or phone number as a JSON number instead of a string
+    assert vf.compare_mobile(9876543210, ["+91 9876543210"])[0] == "MATCH"
+    assert vf.compare_mobile(1112223334, ["+91 9876543210"])[0] == "MISMATCH"
+    assert vf.compare_id(123456789012, ["1234-5678-9012"])[0] == "MATCH"
+    assert vf.compare_id(999, ["1234-5678-9012"])[0] == "MISMATCH"
+    # true/false is not an ID: there is still nothing to compare
+    assert vf.compare_id(True, ["1"])[0] == "NO_SOURCE_DATA"
