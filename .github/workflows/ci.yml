@@ -53,7 +53,10 @@ jobs:
           pip install -r requirements.txt
 
       - name: Audit dependencies for known vulnerabilities (pip-audit)
-        run: pip-audit -r requirements.txt
+        # Temporary exception: CVE-2026-137940 (Pillow ImageMath DIV_I/MOD_I overflow)
+        # is unused here (only PIL.Image is used to decode captures), and Pillow 13.1.0
+        # is not yet on PyPI. Remove once the fixed Pillow release is available.
+        run: pip-audit -r requirements.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       - name: Check Formatting (Black)
         run: black --check .

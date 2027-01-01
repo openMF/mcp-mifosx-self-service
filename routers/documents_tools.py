@@ -136,13 +136,10 @@ async def upload_client_document(
             "capture_gate": gate,
         }
 
-    form: Dict[str, str] = {}
-    if name:
-        form["name"] = name
+    document_name = (name or "").strip() or os.path.basename(image_path).strip() or "document"
+    form: Dict[str, str] = {"name": document_name}
     if description:
         form["description"] = description
-    if not form:
-        form = {"name": os.path.basename(image_path)}
 
     result = await make_upload_request(
         "POST",
