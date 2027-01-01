@@ -314,6 +314,7 @@ async def test_a_rename_without_a_limit_sends_no_limit():
         ({}, 400, "new name, a new transfer limit, or both"),
         ({"name": " "}, 400, "name is required"),
         ({"transfer_limit": 0}, 400, "greater than zero"),
+        ({"transfer_limit": True}, 400, "greater than zero"),
         ({"beneficiary_id": 99, "transfer_limit": 5}, 404, "not one of the user's beneficiaries"),
     ],
 )
@@ -321,4 +322,24 @@ async def test_bad_changes_are_refused(kwargs, status, text):
     args = {"beneficiary_id": 12, **kwargs}
     result = await run(bank(), lambda: prepare_beneficiary_change(**args))
     assert result["status_code"] == status and text in result["message"]
+    assert transfers._prepared == {}
+
+
+@pytest.mark.asyncio
+async def test_boolean_transfer_limit_on_add_is_rejected():
+    api = bank()
+    result = await run(
+        api,
+        lambda: prepare_beneficiary(
+            name="Maria",
+            account_number="000000042",
+            office_name="CENTRAL",
+            account_type="savings",
+            transfer_limit=True,
+        ),
+    )
+
+    assert result["status_code"] == 400
+    assert "greater than zero" in result["message"]
+    assert api.calls == []
     assert transfers._prepared == {}
