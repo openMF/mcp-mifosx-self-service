@@ -33,15 +33,18 @@ def _guarantors_path(loan_id: int) -> str:
     return f"/self/loans/{loan_id}/guarantors"
 
 
-async def _pending_loan(loan_id: int, auth: str) -> Union[Dict[str, Any], str]:
-    """The user's loan if its application is still waiting for approval, else what is wrong."""
+async def _pending_loan(loan_id: int, auth: str) -> Dict[str, Any]:
+    """The user's loan if its application is still waiting for approval, else an error dict."""
     loan = await make_request("GET", f"/self/loans/{loan_id}", auth=auth)
-    if not isinstance(loan, dict) or loan.get("error"):
-        return f"Loan {loan_id} was not found among the user's loans."
+    if not isinstance(loan, dict):
+        return transfers.failure(502, "Could not read the loan account.")
+    if loan.get("error"):
+        return loan
     if not (loan.get("status") or {}).get("pendingApproval"):
-        return (
+        return transfers.failure(
+            400,
             f"Loan {loan_id} is no longer waiting for approval. Its guarantors can only be changed by the bank's "
-            "staff now."
+            "staff now.",
         )
     return loan
 
@@ -121,8 +124,8 @@ async def add_loan_guarantor(
 
     auth = get_auth_header()
     loan = await _pending_loan(loan_id, auth)
-    if isinstance(loan, str):
-        return transfers.failure(400, loan)
+    if loan.get("error"):
+        return loan
     return await make_request("POST", _guarantors_path(loan_id), auth=auth, data=data)
 
 
@@ -148,8 +151,8 @@ async def update_loan_guarantor(
         return transfers.failure(400, "Nothing to change: give at least one field.")
     auth = get_auth_header()
     loan = await _pending_loan(loan_id, auth)
-    if isinstance(loan, str):
-        return transfers.failure(400, loan)
+    if loan.get("error"):
+        return loan
     guarantors = await make_request("GET", _guarantors_path(loan_id), auth=auth)
     if isinstance(guarantors, dict) and guarantors.get("error"):
         return guarantors
@@ -178,8 +181,8 @@ async def delete_loan_guarantor(
     """
     auth = get_auth_header()
     loan = await _pending_loan(loan_id, auth)
-    if isinstance(loan, str):
-        return transfers.failure(400, loan)
+    if loan.get("error"):
+        return loan
     path = f"{_guarantors_path(loan_id)}/{guarantor_id}"
     if guarantor_funding_id is not None:
         path += f"?guarantorFundingId={guarantor_funding_id}"
@@ -206,8 +209,8 @@ async def prepare_savings_guarantee(loan_id: int, savings_account_id: int, amoun
         return transfers.failure(400, "The amount must be greater than zero.")
     auth = get_auth_header()
     loan = await _pending_loan(loan_id, auth)
-    if isinstance(loan, str):
-        return transfers.failure(400, loan)
+    if loan.get("error"):
+        return loan
     client_id = loan.get("clientId")
     accounts = await make_request("GET", f"/self/clients/{client_id}/accounts", auth=auth)
     if not isinstance(accounts, dict) or accounts.get("error"):

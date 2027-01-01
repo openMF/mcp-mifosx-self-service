@@ -343,3 +343,47 @@ async def test_a_guarantee_confirmation_id_cannot_confirm_another_kind_of_operat
         other = await confirm_share_application(prepared["confirmation_id"])
     assert other["status_code"] == 404
     assert (await run(api, lambda: confirm_savings_guarantee(prepared["confirmation_id"])))["executed"] is True
+
+
+# --- loan lookup errors ---------------------------------------------------------------------------------
+
+_GUARANTOR_CALLS = [
+    lambda: add_loan_guarantor(7, "external", first_name="Maria", last_name="Lopez"),
+    lambda: update_loan_guarantor(7, 11, city="Morelia"),
+    lambda: delete_loan_guarantor(7, 11),
+    lambda: prepare_savings_guarantee(7, 20, 100.0),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"error": True, "status_code": 401, "message": "The bank did not accept the login. Log in again."},
+        {"error": True, "status_code": 404, "message": "The bank could not find what was asked for."},
+        {"error": True, "status_code": 503, "message": "Cannot connect to server."},
+    ],
+)
+@pytest.mark.parametrize("tool", _GUARANTOR_CALLS)
+async def test_loan_lookup_errors_are_preserved_without_writing(error, tool):
+    api = bank(**{"GET /self/loans/7": error})
+    result = await run(api, tool)
+    assert result == error
+    assert writes(api) == []
+    assert transfers._prepared == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [[[]], "unexpected", None])
+@pytest.mark.parametrize("tool", _GUARANTOR_CALLS)
+async def test_non_dict_loan_response_returns_502_without_writing(answer, tool):
+    api = bank(**{"GET /self/loans/7": answer})
+    result = await run(api, tool)
+    assert result == {
+        "error": True,
+        "status_code": 502,
+        "message": "Could not read the loan account.",
+        "executed": False,
+    }
+    assert writes(api) == []
+    assert transfers._prepared == {}
