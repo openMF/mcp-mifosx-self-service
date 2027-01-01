@@ -179,6 +179,38 @@ async def test_upload_passes_gate_then_posts_multipart(mock_auth, mock_post, tmp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name, description, expected_form",
+    [
+        (None, "Front of ID", {"name": "good.png", "description": "Front of ID"}),
+        ("   ", "Front of ID", {"name": "good.png", "description": "Front of ID"}),
+        (None, None, {"name": "good.png"}),
+        ("  kyc-id  ", None, {"name": "kyc-id"}),
+    ],
+)
+@patch("routers.documents_tools.make_upload_request", new_callable=AsyncMock)
+@patch("routers.documents_tools.get_auth_header", return_value=AUTH)
+async def test_upload_defaults_name_when_missing_or_blank(
+    mock_auth, mock_post, tmp_path, monkeypatch, name, description, expected_form
+):
+    monkeypatch.setenv("MIFOSX_CAPTURE_DIR", str(tmp_path))
+    mock_post.return_value = {"resourceId": 7, "documentId": 3}
+    p = tmp_path / "good.png"
+    p.write_bytes(_png(_crisp_page()))
+
+    r = await upload_client_document(7, str(p), name=name, description=description)
+    assert r["resourceId"] == 7
+    assert r["capture_gate"]["verdict"] == VERDICT_PASS
+    mock_post.assert_awaited_once_with(
+        "POST",
+        "/self/clients/7/documents",
+        auth=AUTH,
+        form=expected_form,
+        file_path=str(p),
+    )
+
+
+@pytest.mark.asyncio
 @patch("routers.documents_tools.make_upload_request", new_callable=AsyncMock)
 @patch("routers.documents_tools.get_auth_header", return_value=AUTH)
 async def test_upload_force_overrides_retake(mock_auth, mock_post, tmp_path, monkeypatch):
