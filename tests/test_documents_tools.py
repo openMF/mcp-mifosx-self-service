@@ -211,6 +211,35 @@ async def test_upload_defaults_name_when_missing_or_blank(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name, image_path, description, expected_form",
+    [
+        (None, "/captures/   ", None, {"name": "document"}),
+        ("   ", "/captures/   ", "Front of ID", {"name": "document", "description": "Front of ID"}),
+        (None, "/captures/  good.png  ", None, {"name": "good.png"}),
+    ],
+)
+@patch("routers.documents_tools._gate_result", return_value={"verdict": VERDICT_PASS, "reasons": [], "signals": {}})
+@patch("routers.documents_tools.make_upload_request", new_callable=AsyncMock)
+@patch("routers.documents_tools.get_auth_header", return_value=AUTH)
+async def test_upload_defaults_name_for_blank_or_padded_filename(
+    mock_auth, mock_post, mock_gate, name, image_path, description, expected_form
+):
+    mock_post.return_value = {"resourceId": 7, "documentId": 3}
+
+    r = await upload_client_document(7, image_path, name=name, description=description)
+    assert r["resourceId"] == 7
+    assert r["capture_gate"]["verdict"] == VERDICT_PASS
+    mock_post.assert_awaited_once_with(
+        "POST",
+        "/self/clients/7/documents",
+        auth=AUTH,
+        form=expected_form,
+        file_path=image_path,
+    )
+
+
+@pytest.mark.asyncio
 @patch("routers.documents_tools.make_upload_request", new_callable=AsyncMock)
 @patch("routers.documents_tools.get_auth_header", return_value=AUTH)
 async def test_upload_force_overrides_retake(mock_auth, mock_post, tmp_path, monkeypatch):

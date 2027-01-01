@@ -136,7 +136,8 @@ async def upload_client_document(
             "capture_gate": gate,
         }
 
-    form: Dict[str, str] = {"name": name.strip() if name and name.strip() else os.path.basename(image_path)}
+    document_name = (name or "").strip() or os.path.basename(image_path).strip() or "document"
+    form: Dict[str, str] = {"name": document_name}
     if description:
         form["description"] = description
 
