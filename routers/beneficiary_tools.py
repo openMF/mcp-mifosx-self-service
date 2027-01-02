@@ -53,7 +53,9 @@ def _text(label: str, value: Optional[str]) -> Union[str, Dict[str, Any]]:
 
 
 def _limit(transfer_limit: Optional[int]) -> Optional[Dict[str, Any]]:
-    if transfer_limit is not None and transfer_limit <= 0:
+    if transfer_limit is not None and (
+        isinstance(transfer_limit, bool) or not isinstance(transfer_limit, int) or transfer_limit <= 0
+    ):
         return transfers.failure(400, "The transfer limit must be a whole number greater than zero.")
     return None
 

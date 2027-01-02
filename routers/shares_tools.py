@@ -82,7 +82,7 @@ async def prepare_share_application(
     total) to the user. Only after the user says yes, call confirm_share_application with the
     confirmation_id. The id works once and expires after a few minutes.
     """
-    if requested_shares <= 0:
+    if isinstance(requested_shares, bool) or not isinstance(requested_shares, int) or requested_shares <= 0:
         return transfers.failure(400, "The number of shares must be greater than zero.")
     auth = get_auth_header()
     template = await make_request(
@@ -116,9 +116,11 @@ async def prepare_share_application(
         "savingsAccount": savings.get("accountNo"),
     }
     unit_price = product.get("unitPrice")
-    if isinstance(unit_price, (int, float)):
-        summary["unitPrice"] = unit_price
-        summary["total"] = float(Decimal(str(unit_price)) * requested_shares)
+    if isinstance(unit_price, (int, float)) and not isinstance(unit_price, bool):
+        price = Decimal(str(unit_price))
+        if price.is_finite():
+            summary["unitPrice"] = unit_price
+            summary["total"] = float(price * requested_shares)
     today = transfers.format_date(transfers.today())
     data = {
         "clientId": client_id,

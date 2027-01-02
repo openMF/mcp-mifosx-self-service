@@ -216,3 +216,15 @@ async def test_cancel_drops_the_application():
     assert cancelled["cancelled"] is True
     assert after["status_code"] == 404
     assert api.calls_to("POST", "/self/shareaccounts") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_shares", [True, False])
+async def test_boolean_requested_shares_is_rejected(bad_shares):
+    api = bank()
+    result = await prepare(api, requested_shares=bad_shares)
+
+    assert result["status_code"] == 400
+    assert "greater than zero" in result["message"]
+    assert api.calls == []
+    assert transfers._prepared == {}
